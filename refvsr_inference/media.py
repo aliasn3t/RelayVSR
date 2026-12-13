@@ -32,6 +32,38 @@ def input_fps(path, override=None):
     return fps
 
 
+def input_frame_count(path, *, start_frame=0, max_frames=None):
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(path)
+    if start_frame < 0 or (max_frames is not None and max_frames < 1):
+        raise ValueError("Require start_frame >= 0 and max_frames >= 1.")
+    if path.is_dir():
+        total = sum(
+            1
+            for item in path.iterdir()
+            if item.is_file() and item.suffix.lower() in IMAGE_SUFFIXES
+        )
+    elif path.suffix.lower() in IMAGE_SUFFIXES:
+        total = 1
+    else:
+        with av.open(str(path)) as container:
+            if not container.streams.video:
+                raise ValueError("Input has no video stream.")
+            stream = container.streams.video[0]
+            total = int(stream.frames or 0)
+            if total <= 0 and stream.duration is not None and stream.time_base is not None:
+                if stream.average_rate is not None:
+                    duration = stream.duration * stream.time_base * stream.average_rate
+                    total = int(round(float(duration)))
+            if total <= 0 and container.duration is not None and stream.average_rate is not None:
+                total = int(round(float(container.duration / av.time_base * stream.average_rate)))
+            if total <= 0:
+                return None
+    total = max(total - start_frame, 0)
+    return total if max_frames is None else min(total, max_frames)
+
+
 def iter_frames(path, *, max_frames=None, start_frame=0):
     path = Path(path)
     if not path.exists():
