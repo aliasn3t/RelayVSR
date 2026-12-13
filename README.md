@@ -59,6 +59,8 @@ python inference.py \
   --output output_x4.mp4
 ```
 
+Progress is reported as processed/total frames, remaining frames, FPS, and ETA.
+
 Pass `--input path/to/video.mp4` to process another video, or provide an
 ordered image directory together with `--fps`.
 
@@ -68,6 +70,11 @@ temporal RoPE. Override either path with `--wan-checkpoint` or `--flash-checkpoi
 
 - `--window-size 16`: generate reference endpoints every 15 frames. Increase
   this value to let the small model process more intermediate frames.
+- `--wan-context-frames 3`: reduce the Wan temporal KV-cache window for high
+  resolutions or low VRAM. The default uses the checkpoint value (4); 720p on a
+  16 GB GPU needs 3.
+- `--strength 0.6`: blend the Flash detail residual with bicubic upscaling.
+  `0` is pure bicubic, `1` is the full model; lower values reduce face artifacts.
 - `--fps 24`: override the input FPS; required for image directories.
 - `--max-frames 100`: process at most 100 frames.
 - `--dtype bf16`: inference precision; `fp16` and `fp32` are also supported.
