@@ -49,6 +49,9 @@ uvx hf download kopper/RelayVSR flash.safetensors wan.safetensors --local-dir we
 
 The expected paths are `weights/wan.safetensors` and
 `weights/flash.safetensors`, resolved relative to `inference.py`.
+The Wan loader accepts both full-precision checkpoints and W6A8-quantized
+checkpoints carrying `relayvsr_quant` metadata. W6A8 keeps the packed weights
+resident and runs the transformer projections with int8 GEMM.
 The bundled `assets/demo/input.mp4` is used when `--input` is omitted.
 
 ```bash

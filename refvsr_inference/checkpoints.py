@@ -9,16 +9,23 @@ from safetensors.torch import load_file
 
 from .models.flash.model import FlashVSRConditionNet
 from .models.wan.transformer import WanTransformer3DModel
+from .models.wan.w6a8 import convert_wan_linears_to_w6a8
 
 
 @torch.no_grad()
-def load_checkpoints(wan_path, flash_path, *, device="cuda", dtype=torch.bfloat16):
+def load_checkpoints(
+    wan_path, flash_path, *, device="cuda", dtype=torch.bfloat16, residual_scale=1.0
+):
     """Wan includes its prompt; both files include their architecture metadata."""
     with safe_open(str(wan_path), framework="pt", device="cpu") as handle:
         metadata = handle.metadata() or {}
         if metadata.get("format") != "refvsr-wan-v1":
             raise ValueError("Expected a RelayVSR Wan safetensors checkpoint.")
         wan_config = json.loads(metadata["config"])
+        raw_quant = metadata.get("relayvsr_quant")
+        wan_quant = json.loads(raw_quant) if isinstance(raw_quant, str) else raw_quant or {}
+        if not isinstance(wan_quant, dict):
+            raise ValueError("Invalid RelayVSR Wan quantization metadata.")
         prompt_shape = handle.get_slice("prompt_embeds").get_shape()
         if (
             len(prompt_shape) != 3
@@ -44,7 +51,21 @@ def load_checkpoints(wan_path, flash_path, *, device="cuda", dtype=torch.bfloat1
         wan = WanTransformer3DModel.from_config(wan_config)
         wan.lq_proj = wan.build_lq_proj()
         wan.register_buffer("prompt_embeds", torch.empty(prompt_shape))
-        flash = FlashVSRConditionNet.from_variant(variant, **flash_config)
+        quant_mode = wan_quant.get("mode")
+        if quant_mode == "w6a8":
+            if torch.device(device).type != "cuda":
+                raise ValueError("W6A8 Wan checkpoints require CUDA.")
+            convert_wan_linears_to_w6a8(
+                wan,
+                expected_linears=wan_quant.get("linears"),
+                group_size=int(wan_quant.get("group_size", 16)),
+                convrot_groupsize=int(wan_quant.get("convrot_groupsize", 256)),
+            )
+        elif quant_mode:
+            raise ValueError(f"Unsupported RelayVSR Wan quantization mode: {quant_mode}")
+        flash = FlashVSRConditionNet.from_variant(
+            variant, residual_scale=residual_scale, **flash_config
+        )
     wan.load_state_dict(load_file(str(wan_path), device="cpu"), strict=True, assign=True)
     flash.load_state_dict(load_file(str(flash_path), device="cpu"), strict=True, assign=True)
     wan = wan.to(device=device, dtype=dtype).eval().requires_grad_(False)

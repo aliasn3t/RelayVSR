@@ -689,6 +689,7 @@ class FlashVSRConditionNet(nn.Module):
         spatial_attention: Mapping[str, Any] | None = None,
         training_execution: str = "streaming",
         temporal_rope_policy: str = "current_relative",
+        residual_scale: float = 1.0,
     ) -> None:
         super().__init__()
 
@@ -696,6 +697,8 @@ class FlashVSRConditionNet(nn.Module):
             raise ValueError(f"mlp_ratio must be positive, got {mlp_ratio}.")
         if spatial_head_dim <= 0:
             raise ValueError(f"spatial_head_dim must be positive, got {spatial_head_dim}.")
+        if not 0.0 <= residual_scale <= 1.0:
+            raise ValueError(f"residual_scale must be in [0, 1], got {residual_scale}.")
         if gradient_checkpointing != "none":
             raise ValueError(
                 "gradient_checkpointing must be one of 'none', 'mlp', or "
@@ -713,6 +716,7 @@ class FlashVSRConditionNet(nn.Module):
         if temporal_rope_policy != "current_relative":
             raise ValueError("FlashVSR temporal_rope_policy must be current_relative.")
         self.temporal_rope_policy = temporal_rope_policy
+        self.residual_scale = float(residual_scale)
         if window_size < 1:
             raise ValueError("window_size must include at least the current frame.")
         self.condition_channels = condition_channels
@@ -1148,7 +1152,7 @@ class FlashVSRConditionNet(nn.Module):
             mode="bicubic",
             align_corners=False,
         )
-        return bicubic + residual
+        return bicubic + residual * self.residual_scale
 
     def _project_pixels(
         self,
